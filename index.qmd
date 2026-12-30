@@ -1,0 +1,11 @@
+---
+title: "Figures from the literature"
+listing:
+  contents: figures
+  type: grid
+  sort: "date desc"
+  categories: true
+toc: false
+---
+
+I reproduce selected figures from the literature that relate to my research themes. Each page gives the scientific context, the underlying equations and the R code.

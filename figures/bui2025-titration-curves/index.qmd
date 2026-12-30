@@ -1,0 +1,291 @@
+---
+title: "How protein concentration limits affinity measurements"
+subtitle: "Theoretical titration curves for GBP–glycan binding, reproducing Figure 2 of @bui2025"
+description: "Why titration curves of high-affinity interactions become indistinguishable as the protein concentration increases."
+date: 2026-12-30
+categories: [R, ggplot2, native mass spectrometry, binding affinity]
+bibliography: references.bib
+link-citations: true
+format:
+  html:
+    code-fold: true
+    code-summary: "Show the R code"
+    code-tools: true
+---
+
+## In brief
+
+A glycan-binding protein (GBP) binds a glycan ligand (L) to form a complex (GBPL). The dissociation constant, $K_\text{d}$, measures how tightly they bind: the smaller its value, the tighter the binding. $K_\text{d}$ can be determined by native mass spectrometry, but how well this works depends on the protein concentration chosen for the experiment.
+
+[Jump to the derivation](#derivation)
+
+## Theoretical titration curves
+
+@fig-titration shows the fraction of protein bound by ligand (@eq-fraction) against the initial ligand concentration, $[\text{L}]_0$, for three initial protein concentrations, $[\text{GBP}]_0$, and eight values of $K_\text{d}$.
+
+```{r}
+#| label: fig-titration
+#| fig-cap: "Theoretical titration curves for GBP–glycan interactions at initial protein concentrations of 1, 5 and 10 µM and different values of $K_\\text{d}$, from 1 nM to 100 µM. Redrawn after Figure 2 of @bui2025."
+#| fig-width: 5
+#| fig-height: 8
+#| dpi: 300
+#| out-width: "70%"
+#| fig-align: center
+
+library(tidyverse)
+
+# ---- parameters ----
+x_max <- c(`1` = 10, `5` = 10, `10` = 20)             # x-axis end for each [GBP]0 (uM)
+Kd    <- c(1e-3, 1e-2, 2e-2, 5e-2, 1e-1, 1, 10, 100)  # uM
+kd_labels <- ifelse(Kd < 1, paste(Kd * 1000, "nM"), paste(Kd, "µM"))
+
+# fraction of protein bound (P0 = [GBP]0, L0 = [L]0)
+F_bound <- function(P0, L0, Kd) {
+  b <- P0 + L0 + Kd
+  (b - sqrt(b^2 - 4 * P0 * L0)) / (2 * P0)
+}
+
+# ---- data ----
+titcurves <- expand_grid(P0 = c(1, 5, 10), Kd = Kd) |>
+  reframe(L0 = seq(0, x_max[as.character(P0)], length.out = 400), .by = c(P0, Kd)) |>
+  mutate(
+    frac_bound = F_bound(P0, L0, Kd),
+    Kd_f = factor(Kd, levels = !!Kd, labels = kd_labels)
+  )
+
+# ---- palette ----
+pal_original <- c("#5B9BD5", "#ED7D31", "#A5A5A5", "#FFC000",
+                  "#4472C4", "#70AD47", "#255E91", "#9E480E")
+
+# ---- plot ----
+ggplot(titcurves, aes(L0, frac_bound, colour = Kd_f)) +
+  geom_line(linewidth = 0.7) +
+  facet_wrap(
+    ~ P0,
+    ncol = 1,
+    scales = "free_x",
+    labeller = as_labeller(
+      \(x) paste0("'[GBP]'[0]*' = ", x, " µM'"),
+      default = label_parsed
+    )
+  ) +
+  scale_x_continuous(
+    breaks = \(lim) seq(0, lim[2], by = if (lim[2] > 10) 5 else 2),
+    expand = c(0, 0)
+  ) +
+  scale_y_continuous(
+    limits = c(0, 1.2),
+    breaks = seq(0, 1.2, 0.2),
+    labels = c("0", "0.2", "0.4", "0.6", "0.8", "1", ""),
+    expand = c(0, 0)
+  ) +
+  scale_colour_manual(values = pal_original) +
+  guides(colour = guide_legend(nrow = 2, byrow = TRUE,
+                               title.position = "top", title.hjust = 0.5)) +
+  coord_cartesian(clip = "off") +
+  labs(
+    x = expression('[L]'[0]*', µM'),
+    y = "Fraction of protein bound by ligand",
+    colour = expression(italic(K)[d])
+  ) +
+  theme_classic(base_size = 13) +
+  theme(
+    panel.grid.major = element_line(colour = "grey90", linewidth = 0.4),
+    axis.line  = element_line(colour = "grey30", linewidth = 0.4),
+    axis.ticks = element_line(colour = "grey30", linewidth = 0.4),
+    axis.text  = element_text(colour = "black"),
+    strip.background = element_blank(),
+    strip.text = element_text(size = 13, hjust = 0, margin = margin(b = 8)),
+    panel.spacing.y = unit(12, "pt"),
+    legend.position = "bottom",
+    legend.key.width = unit(20, "pt"),
+    plot.margin = margin(8, 16, 4, 8)
+  )
+```
+
+## Interpretation
+
+Following @bui2025, the figure carries a warning for experimental design. When $[\text{GBP}]_0$ is much larger than $K_\text{d}$, almost every added ligand molecule is captured until the protein is full. The curve rises nearly in a straight line and then levels off, and this shape reveals little about $K_\text{d}$.
+
+At $[\text{GBP}]_0$ = 1 µM, for instance, the curves for $K_\text{d}$ from 1 to 20 nM are never more than about 0.1 apart in bound fraction. At 10 µM, the same holds for $K_\text{d}$ from 1 to 100 nM. Such small gaps are hard to resolve experimentally.
+
+**In practice:** for a high-affinity interaction, keep the protein concentration low ($[\text{GBP}]_0 \leq 10\,K_\text{d}$).
+
+## Derivation {#derivation}
+
+Each step is shown below. Click a box to see the detailed algebra.
+
+### Starting equations
+
+For 1:1 binding, the dissociation of the complex is written as
+
+$$
+\text{GBPL} \rightleftharpoons \text{GBP} + \text{L}
+$$ {#eq-reaction}
+
+so that
+
+$$
+K_\text{d} = \frac{[\text{GBP}][\text{L}]}{[\text{GBPL}]}
+$$ {#eq-kd}
+
+where the brackets denote free concentrations at equilibrium. A mass spectrometer measures signal intensities, not absolute concentrations. If GBP and GBPL have similar ionization and detection efficiencies, however, the ratio of their total ion abundances ($Ab$) estimates their concentration ratio, $R$:
+
+$$
+R_\text{app} = \frac{Ab(\text{GBPL})}{Ab(\text{GBP})} \approx \frac{[\text{GBPL}]}{[\text{GBP}]} = R
+$$ {#eq-ratio}
+
+By conservation of mass, each initial concentration is the sum of the free and bound forms:
+
+$$
+[\text{L}]_0 = [\text{L}] + [\text{GBPL}]
+$$ {#eq-mass-ligand}
+
+$$
+[\text{GBP}]_0 = [\text{GBP}] + [\text{GBPL}]
+$$ {#eq-mass-protein}
+
+### $K_\text{d}$ from a single measurement
+
+The aim is to express $K_\text{d}$ using only what is known ($[\text{L}]_0$, $[\text{GBP}]_0$) or measured ($R$). Inserting @eq-ratio into @eq-kd, then using @eq-mass-ligand, gives
+
+$$
+K_\text{d} = \frac{[\text{L}]}{R} = \frac{[\text{L}]_0 - [\text{GBPL}]}{R}
+$$ {#eq-kd-free}
+
+$[\text{GBPL}]$ is still unknown, but it can be expressed using $[\text{GBP}]_0$:
+
+$$
+[\text{GBPL}] = [\text{GBP}]_0 \, \frac{R}{R+1}
+$$ {#eq-complex}
+
+::: {.callout-note collapse="true" title="Show the algebra: where does R/(R+1) come from?"}
+From @eq-ratio, the free protein concentration is $[\text{GBP}] = [\text{GBPL}]/R$. Put this into @eq-mass-protein:
+
+$$
+\begin{aligned}
+{[}\text{GBP}]_0 &= \frac{[\text{GBPL}]}{R} + [\text{GBPL}] \\[4pt]
+&= [\text{GBPL}]\left(\frac{1}{R} + 1\right) \\[4pt]
+&= [\text{GBPL}]\,\frac{R+1}{R}
+\end{aligned}
+$$
+
+Multiplying both sides by $R/(R+1)$ gives @eq-complex. It also shows that $R/(R+1) = [\text{GBPL}]/[\text{GBP}]_0$ is the **fraction of protein bound**.
+:::
+
+Substituting @eq-complex into @eq-kd-free gives
+
+$$
+K_\text{d} = \frac{[\text{L}]_0}{R} - \frac{[\text{GBP}]_0}{R+1}
+$$ {#eq-kd-single}
+
+One measurement is sufficient in principle, but averaging over several experiments gives a more reliable value.
+
+### $K_\text{d}$ from a titration
+
+For low-affinity interactions, the signal of the complex is weak. A titration is then preferred: $[\text{L}]_0$ is varied at a fixed $[\text{GBP}]_0$, and the whole curve is fitted. We therefore need an equation that predicts $[\text{GBPL}]$ from $[\text{GBP}]_0$, $[\text{L}]_0$ and $K_\text{d}$. It takes the form of a quadratic equation:
+
+$$
+[\text{GBPL}]^2 - \left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right)[\text{GBPL}] + [\text{GBP}]_0[\text{L}]_0 = 0
+$$ {#eq-quadratic}
+
+::: {.callout-note collapse="true" title="Show the algebra: building the quadratic equation"}
+Rearrange @eq-mass-protein and @eq-mass-ligand to give the free concentrations, and put them into @eq-kd:
+
+$$
+K_\text{d} = \frac{\left([\text{GBP}]_0 - [\text{GBPL}]\right)\left([\text{L}]_0 - [\text{GBPL}]\right)}{[\text{GBPL}]}
+$$
+
+Multiply both sides by $[\text{GBPL}]$ and expand the brackets:
+
+$$
+K_\text{d}[\text{GBPL}] = [\text{GBP}]_0[\text{L}]_0 - [\text{GBP}]_0[\text{GBPL}] - [\text{L}]_0[\text{GBPL}] + [\text{GBPL}]^2
+$$
+
+Move $K_\text{d}[\text{GBPL}]$ to the right-hand side and collect the terms in $[\text{GBPL}]$ to obtain @eq-quadratic.
+:::
+
+This has the familiar form $ax^2 + bx + c = 0$, with solutions
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+Here the terms correspond as follows:
+
+| Standard form | This problem |
+|:---:|:---:|
+| $x$ | $[\text{GBPL}]$ |
+| $a$ | $1$ |
+| $b$ | $-([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d})$ |
+| $c$ | $[\text{GBP}]_0[\text{L}]_0$ |
+
+Therefore
+
+$$
+[\text{GBPL}] = \frac{\left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right) \pm \sqrt{\left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right)^2 - 4[\text{GBP}]_0[\text{L}]_0}}{2}
+$$ {#eq-roots}
+
+### Which solution is the right one?
+
+First, the term under the square root can be rewritten as a sum of non-negative terms, so both solutions are real:
+
+$$
+\left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right)^2 - 4[\text{GBP}]_0[\text{L}]_0 = \left([\text{GBP}]_0 - [\text{L}]_0 + K_\text{d}\right)^2 + 4K_\text{d}[\text{L}]_0
+$$ {#eq-discriminant}
+
+::: {.callout-note collapse="true" title="Show the algebra: rewriting the square-root term"}
+To keep the lines short, let $a = [\text{GBP}]_0$, $b = [\text{L}]_0$ and $c = K_\text{d}$. (These letters are not the quadratic coefficients used above.)
+
+Expand the square and subtract $4ab$:
+
+$$
+\begin{aligned}
+(a+b+c)^2 - 4ab &= a^2 + b^2 + c^2 + 2ab + 2bc + 2ac - 4ab \\
+&= a^2 + b^2 + c^2 - 2ab + 2bc + 2ac
+\end{aligned}
+$$
+
+Compare this with the identity
+
+$$
+(a-b+c)^2 = a^2 + b^2 + c^2 - 2ab - 2bc + 2ac
+$$
+
+Only the sign of $2bc$ differs. Writing $+2bc$ as $-2bc + 4bc$ therefore gives
+
+$$
+(a+b+c)^2 - 4ab = (a-b+c)^2 + 4bc
+$$
+
+which is @eq-discriminant.
+:::
+
+Second, a complex cannot be more concentrated than the protein or the ligand it is made from. Only the solution with the minus sign satisfies this.
+
+::: {.callout-note collapse="true" title="Show the reasoning: why the plus solution is impossible"}
+The square root in @eq-roots is at least as large as $[\text{GBP}]_0 - [\text{L}]_0 + K_\text{d}$, according to @eq-discriminant. The "+" solution is therefore at least
+
+$$
+\frac{([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}) + ([\text{GBP}]_0 - [\text{L}]_0 + K_\text{d})}{2} = [\text{GBP}]_0 + K_\text{d}
+$$
+
+This is more than all the protein present, which is impossible. The same bound shows that the "−" solution is at most $[\text{L}]_0$. Swapping the roles of GBP and L shows that it is also at most $[\text{GBP}]_0$.
+:::
+
+### Final equation
+
+Take the minus solution of @eq-roots, divide by $[\text{GBP}]_0$, and use @eq-complex:
+
+$$
+\frac{R}{R+1} = \frac{\left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right) - \sqrt{\left([\text{GBP}]_0 + [\text{L}]_0 + K_\text{d}\right)^2 - 4[\text{GBP}]_0[\text{L}]_0}}{2[\text{GBP}]_0}
+$$ {#eq-fraction}
+
+$K_\text{d}$ is the only unknown. It is obtained by nonlinear fitting of @eq-fraction to the values of $R/(R+1)$ measured at different $[\text{L}]_0$. This is also the function `F_bound()` used to draw @fig-titration.
+
+Figure 1 is not copied from the article. It was redrawn from @eq-fraction using the R code on this page [@bui2025].
+
+## Reference
+
+::: {#refs}
+:::
